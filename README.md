@@ -11,6 +11,7 @@ Minimal GPU MUX switcher for MSI laptops on Linux.
 | Laptop | EC Firmware |
 |--------|-------------|
 | MSI Alpha 17 C7VG | `17KKIMS1.114` |
+| MSI Titan GT77HX 13VI | `17Q2IMS1.10E` |
 
 > Other MSI models may work if they share the same UEFI variable and EC layout.
 > Open an issue with your model and firmware version if it works or fails.
@@ -18,9 +19,12 @@ Minimal GPU MUX switcher for MSI laptops on Linux.
 ## Requirements
 
 - Linux with `efivarfs` mounted at `/sys/firmware/efi/efivars`
+- Root privileges
+
+Optional, for models that expose the EC MUX register:
+
 - `ec_sys` kernel module loaded with `write_support=1`
 - `debugfs` mounted at `/sys/kernel/debug`
-- Root privileges
 
 ## Installation
 
@@ -106,8 +110,8 @@ mount -t debugfs none /sys/kernel/debug
 
 Switches the primary GPU output by:
 - Writing the UEFI variable `MsiDCVarData` (GUID `DD96BAAF-145E-4F56-B1CF-193256298E99`)
-- Triggering the EC switch (`0xD1`)
-- Toggling the EC MUX bit (`0x2E`, mask `0x40`)
+- Triggering the EC switch (`0xD1`) when available
+- Toggling the EC MUX bit (`0x2E`, mask `0x40`) when available
 
 </details>
 

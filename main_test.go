@@ -109,3 +109,37 @@ func TestReadUefiGpuMode(t *testing.T) {
 		t.Fatalf("expected discrete mode true")
 	}
 }
+
+func TestSwitchGPUAllowsUefiOnlyBackend(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "MsiDCVarData-uefi-only")
+	originalUefiPath := uefiVarPath
+	originalEcPath := ecIOPath
+	uefiVarPath = path
+	ecIOPath = filepath.Join(dir, "missing-ec")
+	t.Cleanup(func() {
+		uefiVarPath = originalUefiPath
+		ecIOPath = originalEcPath
+	})
+
+	attrs := uint32(0x07)
+	data := []byte{0x01, 0x01, 0x00, 0x00}
+	payload := make([]byte, uefiDataBase+len(data))
+	binary.LittleEndian.PutUint32(payload[:uefiDataBase], attrs)
+	copy(payload[uefiDataBase:], data)
+	if err := os.WriteFile(path, payload, 0o644); err != nil {
+		t.Fatalf("write test var: %v", err)
+	}
+
+	if err := switchGPU(false); err != nil {
+		t.Fatalf("switchGPU uefi-only: %v", err)
+	}
+
+	_, updated, err := readUefiVar()
+	if err != nil {
+		t.Fatalf("readUefiVar: %v", err)
+	}
+	if got := updated[uefiModeByte]; got != 0 {
+		t.Fatalf("expected mode byte 0, got 0x%02x", got)
+	}
+}

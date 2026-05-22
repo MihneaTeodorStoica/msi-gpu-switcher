@@ -18,13 +18,14 @@ import (
 
 // EC
 const (
-	ecIOPath       = "/sys/kernel/debug/ec/ec0/io"
 	ecMuxOffset    = 0x2e
 	ecMuxMask      = 0x40
 	ecSwitchOffset = 0xd1
 	ecSwitchMask0  = 0x01
 	ecSwitchMask1  = 0x02
 )
+
+var ecIOPath = "/sys/kernel/debug/ec/ec0/io"
 
 // UEFI
 const (
@@ -82,8 +83,8 @@ func printGpuDevices() {
 func printEcMux() {
 	log.Info().Msg("")
 	log.Info().Msg("EC MUX:")
-	if !exists(ecIOPath) {
-		log.Info().Msg("  not available (ec_sys/debugfs)")
+	if err := pathError(ecIOPath); err != nil {
+		log.Info().Msgf("  not available (%s)", accessHint(err, "ec_sys/debugfs"))
 		return
 	}
 	state, err := readEcMuxState()
@@ -101,8 +102,8 @@ func printEcMux() {
 func printEcSwitch() {
 	log.Info().Msg("")
 	log.Info().Msg("EC switch trigger:")
-	if !exists(ecIOPath) {
-		log.Info().Msg("  not available (ec_sys/debugfs)")
+	if err := pathError(ecIOPath); err != nil {
+		log.Info().Msgf("  not available (%s)", accessHint(err, "ec_sys/debugfs"))
 		return
 	}
 	value, err := readEcByte(ecSwitchOffset)
@@ -116,8 +117,8 @@ func printEcSwitch() {
 func printUefiVar() {
 	log.Info().Msg("")
 	log.Info().Msg("UEFI var:")
-	if !exists(uefiVarPath) {
-		log.Info().Msg("  not available (efivarfs)")
+	if err := pathError(uefiVarPath); err != nil {
+		log.Info().Msgf("  not available (%s)", accessHint(err, "efivarfs"))
 		return
 	}
 	state, err := readUefiGpuMode()
@@ -136,7 +137,7 @@ func switchGPU(discrete bool) error {
 	label := gpuLabel(discrete)
 	uefiSet := false
 
-	if exists(uefiVarPath) {
+	if pathError(uefiVarPath) == nil {
 		if err := setUefiGpuMode(discrete); err != nil {
 			return err
 		}
@@ -144,7 +145,7 @@ func switchGPU(discrete bool) error {
 		uefiSet = true
 	}
 
-	if exists(ecIOPath) {
+	if pathError(ecIOPath) == nil {
 		if uefiSet {
 			if err := triggerEcSwitch(); err != nil {
 				log.Warn().Msgf("EC switch trigger failed: %v (is ec_sys write_support=1?)", err)
@@ -161,7 +162,12 @@ func switchGPU(discrete bool) error {
 		return nil
 	}
 
-	return errors.New("EC MUX is not available; cannot switch without ec_sys/debugfs")
+	if uefiSet {
+		log.Info().Msgf("Requested primary GPU: %s (UEFI only; reboot required)", label)
+		return nil
+	}
+
+	return errors.New("no supported switch backend found (UEFI var or EC MUX)")
 }
 
 func listGPUs() ([]gpuInfo, error) {
@@ -208,8 +214,22 @@ func readFirstLine(path string) string {
 }
 
 func exists(path string) bool {
+	return pathError(path) == nil
+}
+
+func pathError(path string) error {
 	_, err := os.Stat(path)
-	return err == nil
+	return err
+}
+
+func accessHint(err error, fallback string) string {
+	if errors.Is(err, os.ErrPermission) {
+		return "permission denied; retry as root"
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return fallback
+	}
+	return err.Error()
 }
 
 func requireRoot() {
