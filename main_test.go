@@ -109,3 +109,49 @@ func TestReadUefiGpuMode(t *testing.T) {
 		t.Fatalf("expected discrete mode true")
 	}
 }
+
+func TestDetectSupportedBoardMS17Q2(t *testing.T) {
+	dir := t.TempDir()
+	originalPath := dmiPath
+	dmiPath = dir
+	t.Cleanup(func() { dmiPath = originalPath })
+
+	writeDMIFile(t, dir, "sys_vendor", "Micro-Star International Co., Ltd.")
+	writeDMIFile(t, dir, "board_vendor", "Micro-Star International Co., Ltd.")
+	writeDMIFile(t, dir, "board_name", "MS-17Q2")
+	writeDMIFile(t, dir, "product_name", "Titan GT77HX 13VI")
+
+	board, id, ok := detectSupportedBoard()
+	if !ok {
+		t.Fatalf("expected supported board, got %+v", id)
+	}
+	if board.name != "MSI Titan GT77HX 13VI (MS-17Q2)" {
+		t.Fatalf("board mismatch: got %q", board.name)
+	}
+	if id.boardName != "MS-17Q2" {
+		t.Fatalf("board name mismatch: got %q", id.boardName)
+	}
+}
+
+func TestRequireSupportedBoardRejectsUnknown(t *testing.T) {
+	dir := t.TempDir()
+	originalPath := dmiPath
+	dmiPath = dir
+	t.Cleanup(func() { dmiPath = originalPath })
+
+	writeDMIFile(t, dir, "sys_vendor", "Other Vendor")
+	writeDMIFile(t, dir, "board_vendor", "Other Vendor")
+	writeDMIFile(t, dir, "board_name", "Other Board")
+	writeDMIFile(t, dir, "product_name", "Other Product")
+
+	if err := requireSupportedBoard(); err == nil {
+		t.Fatalf("expected unsupported board error")
+	}
+}
+
+func writeDMIFile(t *testing.T, dir, name, value string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(value+"\n"), 0o644); err != nil {
+		t.Fatalf("write %s: %v", name, err)
+	}
+}

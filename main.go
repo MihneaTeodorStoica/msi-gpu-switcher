@@ -35,10 +35,38 @@ const (
 )
 
 // UEFI too
-var uefiVarPath = "/sys/firmware/efi/efivars/" + uefiVarName + "-" + uefiVarGuid
+var (
+	uefiVarPath = "/sys/firmware/efi/efivars/" + uefiVarName + "-" + uefiVarGuid
+	dmiPath     = "/sys/class/dmi/id"
+)
 
 type gpuInfo struct {
 	addr, class, vendor, device, driver string
+}
+
+type boardIdentity struct {
+	sysVendor   string
+	boardVendor string
+	boardName   string
+	productName string
+}
+
+type boardSupport struct {
+	name        string
+	sysVendor   string
+	boardVendor string
+	boardName   string
+	productName string
+}
+
+var supportedBoards = []boardSupport{
+	{
+		name:        "MSI Titan GT77HX 13VI (MS-17Q2)",
+		sysVendor:   "Micro-Star International Co., Ltd.",
+		boardVendor: "Micro-Star International Co., Ltd.",
+		boardName:   "MS-17Q2",
+		productName: "Titan GT77HX 13VI",
+	},
 }
 
 func main() {
@@ -54,7 +82,55 @@ func gpuLabel(discrete bool) string {
 	return "iGPU (hybrid)"
 }
 
+func currentBoardIdentity() boardIdentity {
+	return boardIdentity{
+		sysVendor:   readFirstLine(filepath.Join(dmiPath, "sys_vendor")),
+		boardVendor: readFirstLine(filepath.Join(dmiPath, "board_vendor")),
+		boardName:   readFirstLine(filepath.Join(dmiPath, "board_name")),
+		productName: readFirstLine(filepath.Join(dmiPath, "product_name")),
+	}
+}
+
+func (id boardIdentity) matches(board boardSupport) bool {
+	return strings.EqualFold(id.sysVendor, board.sysVendor) &&
+		strings.EqualFold(id.boardVendor, board.boardVendor) &&
+		strings.EqualFold(id.boardName, board.boardName) &&
+		strings.EqualFold(id.productName, board.productName)
+}
+
+func detectSupportedBoard() (boardSupport, boardIdentity, bool) {
+	id := currentBoardIdentity()
+	for _, board := range supportedBoards {
+		if id.matches(board) {
+			return board, id, true
+		}
+	}
+	return boardSupport{}, id, false
+}
+
+func requireSupportedBoard() error {
+	_, id, ok := detectSupportedBoard()
+	if ok {
+		return nil
+	}
+	return fmt.Errorf("unsupported board: sys_vendor=%q board_vendor=%q board_name=%q product_name=%q",
+		id.sysVendor, id.boardVendor, id.boardName, id.productName)
+}
+
+func printBoardSupport() {
+	log.Info().Msg("Board:")
+	board, id, ok := detectSupportedBoard()
+	if ok {
+		log.Info().Msgf("  %s", board.name)
+		return
+	}
+	log.Info().Msgf("  unsupported: sys_vendor=%q board_vendor=%q board_name=%q product_name=%q",
+		id.sysVendor, id.boardVendor, id.boardName, id.productName)
+}
+
 func showStatus() error {
+	printBoardSupport()
+	log.Info().Msg("")
 	printGpuDevices()
 	printEcMux()
 	printEcSwitch()
@@ -133,6 +209,10 @@ func printUefiVar() {
 }
 
 func switchGPU(discrete bool) error {
+	if err := requireSupportedBoard(); err != nil {
+		return err
+	}
+
 	label := gpuLabel(discrete)
 	uefiSet := false
 
